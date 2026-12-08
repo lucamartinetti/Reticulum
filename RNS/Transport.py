@@ -2616,6 +2616,18 @@ class Transport:
                             # we should add it
                             should_add = True
 
+                            # Unless it is a path response from another transport
+                            # instance, that this transport instance did not ask
+                            # for. On a shared medium, it can be the answer to
+                            # another node's request, from a node that routes
+                            # through this instance, after this instance lost its
+                            # own path (restart, dropped path). Taking it would
+                            # close a loop.
+                            if packet.context == RNS.Packet.PATH_RESPONSE and packet.transport_id != None and RNS.Reticulum.transport_enabled() and not Transport.from_local_client(packet):
+                                if not packet.destination_hash in Transport.path_requests and not packet.destination_hash in Transport.discovery_path_requests:
+                                    RNS.log(f"Ignoring path response for unknown destination {RNS.prettyhexrep(packet.destination_hash)} on {packet.receiving_interface}, since no path was requested", RNS.LOG_PATHING) if RNS.sl(RNS.LOG_PATHING) else None
+                                    should_add = False
+
                         else:
                             random_blobs     = existing_path_entry[IDX_PT_RANDBLOBS]
                             current_gravity  = existing_path_entry[IDX_PT_RVCD_IF].gravity
