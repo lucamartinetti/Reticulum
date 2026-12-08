@@ -2626,11 +2626,19 @@ class Transport:
                             path_used        = existing_path_entry[IDX_PT_USED]
                             announce_gravity = packet.receiving_interface.gravity if packet.receiving_interface != None else None
 
+                            # Path responses are not rebroadcast. If our path was set
+                            # by one, and our next hop now sends an announce of the
+                            # same age as a broadcast, it has not been passed on from
+                            # here yet. Take it, so that it will be.
+                            if Transport.broadcast_after_path_response(packet, existing_path_entry):
+                                RNS.log(f"Taking broadcast announce for {RNS.prettyhexrep(packet.destination_hash)}, since the path was learned from a path response", RNS.LOG_PATHING) if RNS.sl(RNS.LOG_PATHING) else None
+                                should_add = True
+
                             # If we already have a path to the announced destination,
                             # but a more recently emitted announce arrives with a hop
                             # count equal to or less than the existing path, we will
                             # update our tables.
-                            if packet.hops <= existing_path_entry[IDX_PT_HOPS]:
+                            elif packet.hops <= existing_path_entry[IDX_PT_HOPS]:
                                 path_timebase = Transport.timebase_from_random_blobs(random_blobs)
                                 if not random_blob in random_blobs and announce_emitted > path_timebase:
                                     Transport.mark_path_unknown_state(packet.destination_hash)
@@ -4494,7 +4502,25 @@ class Transport:
         if announce_packet.receiving_interface.gravity > receiving_interface.gravity:
             return True
 
+        if RNS.Transport.broadcast_after_path_response(announce_packet, path_entry): return True
         return RNS.Transport.path_states.get(destination_hash) == RNS.Transport.STATE_UNRESPONSIVE
+
+    @staticmethod
+    def broadcast_after_path_response(announce_packet, path_entry):
+        # A transport instance does not rebroadcast an announce it
+        # learned from a path response. If the next hop of such a
+        # path sends a broadcast announce of the same age, it should
+        # be taken and passed on, instead of being dropped as known.
+        if not RNS.Reticulum.transport_enabled(): return False
+        if announce_packet.context == RNS.Packet.PATH_RESPONSE: return False
+        if announce_packet.packet_hash == path_entry[IDX_PT_PACKET]: return False
+
+        received_from = announce_packet.transport_id if announce_packet.transport_id != None else announce_packet.destination_hash
+        if received_from != path_entry[IDX_PT_NEXT_HOP]: return False
+        if RNS.Transport.announce_emitted(announce_packet) != RNS.Transport.timebase_from_random_blobs(path_entry[IDX_PT_RANDBLOBS]): return False
+
+        path_packet = RNS.Transport.get_cached_packet(path_entry[IDX_PT_PACKET], packet_type="announce")
+        return path_packet != None and path_packet.unpack() and path_packet.context == RNS.Packet.PATH_RESPONSE
 
     #####################
     # State Persistence #
