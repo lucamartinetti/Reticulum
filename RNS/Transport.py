@@ -4077,9 +4077,15 @@ class Transport:
                     # rebroadcast locally. In such a case the actual announce
                     # is temporarily held, and then reinserted when the path
                     # request has been served to the peer.
+                    #
+                    # If what waits is itself the answer to an earlier path
+                    # request, and an announce is already held, the held
+                    # announce is kept. The waiting answer is replaced by
+                    # this one, instead of the held announce being lost.
                     if packet.destination_hash in Transport.announce_table:
                         held_entry = Transport.announce_table[packet.destination_hash]
-                        Transport.held_announces[packet.destination_hash] = held_entry
+                        if not (held_entry[IDX_AT_BLCK_RBRD] and packet.destination_hash in Transport.held_announces):
+                            Transport.held_announces[packet.destination_hash] = held_entry
                     
                     with Transport.announce_table_lock:
                         Transport.announce_table[packet.destination_hash] = [now, retransmit_timeout, retries, received_from, announce_hops, packet, local_rebroadcasts, block_rebroadcasts, attached_interface, set()]
