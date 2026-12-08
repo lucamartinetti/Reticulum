@@ -2636,10 +2636,22 @@ class Transport:
                                     Transport.mark_path_unknown_state(packet.destination_hash)
                                     should_add = True
                                 else:
+                                    if   announce_emitted != path_timebase: should_add = False
+
+                                    # If we have already heard this announce before,
+                                    # but the path has been marked as unresponsive
+                                    # by a failed communications attempt or similar,
+                                    # allow updating the path table to this one, if
+                                    # it comes from another next hop that is not
+                                    # further away than the current path.
+                                    elif Transport.path_is_unresponsive(packet.destination_hash) and received_from != existing_path_entry[IDX_PT_NEXT_HOP]:
+                                        RNS.log("Replacing path table entry for "+str(RNS.prettyhexrep(packet.destination_hash))+" with new announce, since previously tried path was unresponsive", RNS.LOG_PATHING) if RNS.sl(RNS.LOG_PATHING) else None
+                                        should_add = True
+                                        table_insertion_only = True
+
                                     # If the same announce is received later on an interface
                                     # with higher gravity, allow updating the path table to
                                     # use this interface instead.
-                                    if   announce_emitted != path_timebase: should_add = False
                                     elif announce_gravity == None or current_gravity == None: should_add = False
                                     else:
                                         if announce_gravity <= current_gravity: should_add = False
@@ -2682,16 +2694,13 @@ class Transport:
                                             should_add = True
                                         else: should_add = False
                                     
-                                    # If we have already heard this announce before,
-                                    # but the path has been marked as unresponsive
-                                    # by a failed communications attempt or similar,
-                                    # allow updating the path table to this one.
-                                    elif announce_emitted == path_announce_emitted:
-                                        if Transport.path_is_unresponsive(packet.destination_hash):
-                                            RNS.log("Replacing path table entry for "+str(RNS.prettyhexrep(packet.destination_hash))+" with new announce, since previously tried path was unresponsive", RNS.LOG_PATHING) if RNS.sl(RNS.LOG_PATHING) else None
-                                            should_add = True
-                                            table_insertion_only = True
-                                        else: should_add = False
+                                    # An announce we have already heard is not taken
+                                    # from further away, even if the path has been
+                                    # marked as unresponsive: it may be our own
+                                    # rebroadcast coming back from a node that
+                                    # routes through us. A path request answered by
+                                    # the destination brings a newer announce.
+                                    else: should_add = False
 
                         if not should_add:
                             waiting_announce = Transport.announce_table.get(packet.destination_hash, None)
