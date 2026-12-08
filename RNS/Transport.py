@@ -2814,7 +2814,11 @@ class Transport:
                                 if not packet.destination_hash in Transport.discovery_path_requests: discovery_pr_entry = None
                                 else: discovery_pr_entry = Transport.discovery_path_requests.pop(packet.destination_hash)
 
-                            if discovery_pr_entry:
+                            # The answer names this instance as the next hop, so
+                            # only answer if we will actually forward packets for
+                            # the destination: with transport enabled, or for a
+                            # destination on a local client.
+                            if discovery_pr_entry and (RNS.Reticulum.transport_enabled() or is_from_local_client):
                                 for attached_interface in discovery_pr_entry["requesting_interfaces"]:
                                     interface_str = " on "+str(attached_interface)
                                     RNS.log("Got matching announce, answering waiting discovery path request for "+RNS.prettyhexrep(packet.destination_hash)+interface_str, RNS.LOG_PATHING) if RNS.sl(RNS.LOG_PATHING) else None
