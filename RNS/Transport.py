@@ -2157,6 +2157,14 @@ class Transport:
                 # potential ingress limiting. Already known
                 # destinations will have re-announces controlled
                 # by normal announce rate limiting.
+                #
+                # A path response must not overtake an announce for
+                # the same destination that is held here. Path responses
+                # are not rebroadcast, and once the path is set from one,
+                # the held announce would be dropped as useless when the
+                # hold ends, and never be passed on. So let it in first.
+                if packet.context == RNS.Packet.PATH_RESPONSE: Transport.release_held_announces(packet.destination_hash)
+
                 if packet.destination_hash in Transport.path_requests or packet.destination_hash in Transport.discovery_path_requests:
                     RNS.log(f"Skipping ingress limit check for {RNS.prettyhexrep(packet.destination_hash)} due to waiting path requests", RNS.LOG_PATHING) if RNS.sl(RNS.LOG_PATHING) else None
 
@@ -2287,6 +2295,20 @@ class Transport:
                     packet.receiving_interface.protocol_violation("Processing caused exception") if packet.receiving_interface else None
                     RNS.log(f"Error while processing inbound packet: {e}", RNS.LOG_ERROR)
                     RNS.trace_exception(e)
+
+    @staticmethod
+    def release_held_announces(destination_hash):
+        # Hand announces held by ingress control for this destination
+        # on to processing now, ahead of anything that arrives after
+        # them. They have already passed preprocessing up to the hold.
+        for interface in Transport.interfaces:
+            held_announce = interface.held_announces.pop(destination_hash, None)
+            if held_announce != None:
+                RNS.log(f"Releasing held announce for {RNS.prettyhexrep(destination_hash)} from {interface} ahead of path response", RNS.LOG_PATHING) if RNS.sl(RNS.LOG_PATHING) else None
+                if not Transport.USE_INBOUND_QUEUE: Transport._inbound(held_announce)
+                else:
+                    try: Transport.inbound_queues.put(Transport.TC_ANNOUNCE, held_announce, block=False)
+                    except Full: RNS.log("Dropping released announce, queue is full", RNS.LOG_EXTREME) if RNS.sl(RNS.LOG_EXTREME) else None
 
     @staticmethod
     def _inbound(packet):
