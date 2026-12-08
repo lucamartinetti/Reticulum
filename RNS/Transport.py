@@ -2572,7 +2572,11 @@ class Transport:
                     if RNS.Reticulum.transport_enabled() and packet.destination_hash in Transport.announce_table:
                         announce_entry = Transport.announce_table[packet.destination_hash]
                         
-                        if packet.hops-1 == announce_entry[IDX_AT_HOPS]:
+                        # Only a copy of the same announce counts, not an
+                        # older or newer announce for the same destination
+                        same_announce = announce_entry[IDX_AT_PACKET].data == packet.data
+
+                        if same_announce and packet.hops-1 == announce_entry[IDX_AT_HOPS]:
                             RNS.log(f"Heard a rebroadcast of announce for {RNS.prettyhexrep(packet.destination_hash)} on {packet.receiving_interface}", RNS.LOG_EXTREME) if RNS.sl(RNS.LOG_EXTREME) else None
                             announce_entry[IDX_AT_LCL_RBRD] += 1
                             if announce_entry[IDX_AT_RETRIES] > 0:
@@ -2581,7 +2585,7 @@ class Transport:
                                     with Transport.announce_table_lock:
                                         if packet.destination_hash in Transport.announce_table: Transport.announce_table.pop(packet.destination_hash)
 
-                        if packet.hops-1 == announce_entry[IDX_AT_HOPS]+1 and announce_entry[IDX_AT_RETRIES] > 0:
+                        if same_announce and packet.hops-1 == announce_entry[IDX_AT_HOPS]+1 and announce_entry[IDX_AT_RETRIES] > 0:
                             now = time.time()
                             if now < announce_entry[IDX_AT_RTRNS_TMO]:
                                 RNS.log("Rebroadcasted announce for "+RNS.prettyhexrep(packet.destination_hash)+" has been passed on to another node, no further tries needed", RNS.LOG_EXTREME) if RNS.sl(RNS.LOG_EXTREME) else None
